@@ -1,4 +1,4 @@
-# FinWrapped API
+# Fin-Wrapped API
 
 A Django microservice that delivers AI-generated financial summaries and insights using Google’s Gemini API.
 
