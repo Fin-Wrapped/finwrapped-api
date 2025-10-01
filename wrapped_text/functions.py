@@ -46,9 +46,9 @@ def generate_wrapped_slides(
     8. Avoid technical financial jargon
     9. Use culturally relevant references when appropriate
     10. Always protect user privacy and security
-    
-    You must return ONLY a valid JSON object with exactly 10 slides. Each slide should have a "title" and "message" field.
-    
+
+    You must return ONLY a valid JSON object with between 5 and 10 slides. Each slide should have a "title" and "message" field.
+
     Required slides (must be included):
     1. "welcome" - Always first slide
     2. "top_category" - Category with highest spending
@@ -79,13 +79,13 @@ def generate_wrapped_slides(
     """
 
     prompt = f"""
-    Analyze these transactions and create 10 engaging financial wrapped slides:
-    
+    Analyze these transactions and create between 5 and 10 engaging financial wrapped slides:
+
     User name: {user_name}
     Transaction data:
     {transactions_json}
-    
-    Create exactly 10 slides with creative insights. Make them personal, fun, and informative.
+
+    Create between 5 and 10 slides with creative insights. Make them personal, fun, and informative.
     Focus on patterns, habits, and actionable insights from the actual transaction data.
     
     Remember:
