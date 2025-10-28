@@ -8,10 +8,10 @@ FinWrapped API is a backend service that generates personalized financial insigh
 
 ## Features
 
-- **Dynamic Slide Generation**: Creates 10 personalized financial slides from raw transaction data
+- **Dynamic Slide Generation**: Creates 3-10 personalized financial slides based on transaction volume
+- **Adaptive Content**: Adjusts number of slides based on available data (3 slides for minimal data, 10 for comprehensive data)
 - **AI-Powered Insights**: Uses Google Gemini to analyze spending patterns and generate engaging messages
-- **Required Slides**: Always includes welcome, top category, biggest transaction, savings tips, and wrap-up slides
-- **Creative Content**: AI generates 5 additional slides based on discovered patterns (spending streaks, merchant loyalty, time-based patterns, etc.)
+- **Smart Prioritization**: Focuses on most relevant insights based on transaction count
 - **Transaction Validation**: Robust validation of transaction data with clear error messages
 - **Fallback System**: Generates basic analytics-based slides if AI service fails
 - **Mobile-Friendly**: Concise messages optimized for mobile viewing
@@ -59,6 +59,93 @@ FinWrapped API is a backend service that generates personalized financial insigh
 
 ### Response Format
 
+The number of slides generated depends on the transaction count:
+
+**For 1-3 transactions (3 slides):**
+```json
+{
+  "slides": [
+    {
+      "title": "welcome",
+      "message": "Hey John! Ready to unwrap your spending story? 🎁"
+    },
+    {
+      "title": "total_spending",
+      "message": "You spent GHS 86.25 across 3 transactions! 💳"
+    },
+    {
+      "title": "wrap_up",
+      "message": "3 transactions done. Ready for smarter spending ahead? 🚀"
+    }
+  ]
+}
+```
+
+**For 4-5 transactions (5 slides):**
+```json
+{
+  "slides": [
+    {
+      "title": "welcome",
+      "message": "Hey John! Ready to unwrap your spending story? 🎁"
+    },
+    {
+      "title": "top_category",
+      "message": "Food ruled your wallet — GHS 71.25 spent! 🍽️"
+    },
+    {
+      "title": "biggest_transaction",
+      "message": "That GHS 45.75 at Shoprite? Treating yourself right! 💸"
+    },
+    {
+      "title": "savings_tips",
+      "message": "Try meal prepping on Sundays to save ~GHS 50/week! 🍱"
+    },
+    {
+      "title": "wrap_up",
+      "message": "5 transactions across 2 categories. Ready for smarter spending? 🚀"
+    }
+  ]
+}
+```
+
+**For 6-10 transactions (7 slides):**
+```json
+{
+  "slides": [
+    {
+      "title": "welcome",
+      "message": "Hey John! Ready to unwrap your spending story? 🎁"
+    },
+    {
+      "title": "top_category",
+      "message": "Food ruled your wallet this period — GHS 320 spent! 🍽️"
+    },
+    {
+      "title": "biggest_transaction",
+      "message": "That GHS 150 shopping spree? We saw that 🫣"
+    },
+    {
+      "title": "spending_streak",
+      "message": "You had a 4-day spending streak! Consistency unlocked 📱"
+    },
+    {
+      "title": "merchant_loyalty",
+      "message": "KFC saw you 3 times. They probably know your order! 🍗"
+    },
+    {
+      "title": "savings_tips",
+      "message": "Cook at home 2x/week & save ~GHS 120 next month 🍽️"
+    },
+    {
+      "title": "wrap_up",
+      "message": "8 transactions across 4 categories. Ready for smarter spending? 🚀"
+    }
+  ]
+}
+```
+
+**For 11+ transactions (10 slides):**
 ```json
 {
   "slides": [
@@ -121,31 +208,61 @@ Each transaction must include:
 
 ## How It Works
 
-The API analyzes your transaction data to create 10 personalized slides:
+The API intelligently adapts its analysis based on the volume of transaction data:
 
-### Required Slides (Always Included)
+### Slide Count Based on Transaction Volume
 
-1. **Welcome** - Personalized greeting to start the journey
-2. **Top Category** - Your highest spending category with insights
-3. **Biggest Transaction** - Highlights your largest purchase
-4. **Savings Tips** - Personalized recommendations based on your spending
-5. **Wrap Up** - Encouraging summary of your financial activity
+- **1-3 transactions**: Generates **3 slides** (welcome + 1 key insight + wrap_up)
+- **4-5 transactions**: Generates **5 slides** (welcome + 3 insights + wrap_up)
+- **6-10 transactions**: Generates **7 slides** (welcome + 5 insights + wrap_up)
+- **11+ transactions**: Generates **10 slides** (welcome + 8 insights + wrap_up)
 
-### AI-Generated Creative Slides (5 Additional)
+### Always Included Slides
 
-The AI discovers patterns in your data to create unique slides such as:
+1. **Welcome** - Personalized greeting (always first slide)
+2. **Wrap Up** - Encouraging summary (always last slide)
 
-- **Spending Streaks** - Days with consecutive transactions
+### Middle Slides (Prioritized by Data Availability)
+
+The AI generates middle slides based on what patterns exist in your data:
+
+**For minimal data (1-3 transactions):**
+- Total spending overview
+- Simple category breakdown
+
+**For moderate data (4-10 transactions):**
+- Top spending category
+- Biggest transaction
+- Savings tips
+- Category variety
+- Average transaction size
+
+**For comprehensive data (11+ transactions):**
+- Top spending category
+- Transaction frequency patterns
+- Biggest transaction highlight
+- Spending streaks
+- Merchant loyalty
+- Weekend vs weekday patterns
+- Category diversity
+- Day-of-week spending habits
+- Personalized savings tips
+
+### AI-Powered Pattern Discovery
+
+The Gemini AI analyzes your transactions to find meaningful patterns such as:
+
+- **Spending Streaks** - Consecutive days with transactions
 - **Merchant Loyalty** - Frequently visited merchants
 - **Weekend Warrior** - Weekend vs weekday spending patterns
 - **Category Diversity** - Variety in spending categories
 - **Payment Patterns** - Day-of-week or time-based spending habits
-- **Seasonal Trends** - Monthly or weekly spending variations
+- **Seasonal Trends** - Temporal spending variations
 - **Budget Behavior** - Spending consistency patterns
 
 ### Fallback System
 
-If the AI service is unavailable, the system generates basic analytics-based slides to ensure the API always returns meaningful insights.
+If the AI service is unavailable, the system generates proportional analytics-based slides (3, 5, 7, or 10 slides depending on transaction count) to ensure the API always returns meaningful insights.
 
 ## Getting Started
 

@@ -30,8 +30,19 @@ def generate_wrapped_slides(
 
     # Convert transactions to JSON string for the AI prompt
     transactions_json = json.dumps(validated_transactions, indent=2)
+    
+    # Calculate appropriate number of slides based on transaction count
+    transaction_count = len(validated_transactions)
+    if transaction_count <= 3:
+        target_slides = 3  # welcome, one insight, wrap_up
+    elif transaction_count <= 5:
+        target_slides = 5  # welcome, 3 insights, wrap_up
+    elif transaction_count <= 10:
+        target_slides = 7  # welcome, 5 insights, wrap_up
+    else:
+        target_slides = 10  # welcome, 8 insights, wrap_up
 
-    system_instruction = """
+    system_instruction = f"""
     You are an AI financial assistant specialized in creating personalized, engaging financial insights similar to Spotify Wrapped. 
     Your task is to analyze transaction data and create fun, informative messages that help users understand their spending habits.
     
@@ -46,17 +57,25 @@ def generate_wrapped_slides(
     8. Avoid technical financial jargon
     9. Use culturally relevant references when appropriate
     10. Always protect user privacy and security
+    11. IMPORTANT: Generate exactly {target_slides} slides - no more, no less
 
-    You must return ONLY a valid JSON object with between 5 and 10 slides. Each slide should have a "title" and "message" field.
+    You must return ONLY a valid JSON object with exactly {target_slides} slides. Each slide should have a "title" and "message" field.
 
-    Required slides (must be included):
-    1. "welcome" - Always first slide
-    2. "top_category" - Category with highest spending
-    3. "biggest_transaction" - Largest single transaction
-    4. "savings_tips" - Personalized savings advice
-    5. "wrap_up" - Always last slide
+    Slide generation rules based on transaction count:
+    - For 1-3 transactions: Generate 3 slides (welcome, one key insight, wrap_up)
+    - For 4-5 transactions: Generate 5 slides (welcome, 3 insights, wrap_up)
+    - For 6-10 transactions: Generate 7 slides (welcome, 5 insights, wrap_up)
+    - For 11+ transactions: Generate 10 slides (welcome, 8 insights, wrap_up)
     
-    The remaining 5 slides should be creative and based on the transaction patterns you discover:
+    Always include:
+    1. "welcome" - Always first slide
+    2. "wrap_up" - Always last slide
+    
+    For the middle slides, prioritize based on available data:
+    - With few transactions: Focus on total spending, biggest transaction, or simple category breakdown
+    - With more transactions: Include top_category, biggest_transaction, savings_tips, and creative insights
+    
+    For creative middle slides (when you have enough transactions), choose from:
     - Spending streaks
     - Merchant loyalty
     - Time-based patterns (weekend vs weekday spending)
@@ -65,37 +84,39 @@ def generate_wrapped_slides(
     - Payment frequency patterns
     - Any other interesting insights
     
-    Order: welcome first, wrap_up last, randomize the middle 8 slides for variety.
+    Order: welcome first, wrap_up last, arrange middle slides logically.
     
     Return format:
-    {
+    {{
         "slides": [
-            {"title": "welcome", "message": "Hey [name]! Ready to unwrap your spending story? 🎁"},
-            {"title": "top_category", "message": "Food ruled your wallet this month — 15 orders, GHS 520! 🍽️"},
-            ... (8 more creative slides)
-            {"title": "wrap_up", "message": "45 transactions across 8 categories. You're getting smarter! 🚀"}
+            {{"title": "welcome", "message": "Hey [name]! Ready to unwrap your spending story? 🎁"}},
+            {{"title": "insight_1", "message": "..."}},
+            ... (exactly {target_slides - 2} middle slides)
+            {{"title": "wrap_up", "message": "Summary message 🚀"}}
         ]
-    }
+    }}
     """
 
     prompt = f"""
-    Analyze these transactions and create between 5 and 10 engaging financial wrapped slides:
+    Analyze these transactions and create exactly {target_slides} engaging financial wrapped slides:
 
     User name: {user_name}
+    Transaction count: {transaction_count}
+    Target slides: {target_slides}
     Transaction data:
     {transactions_json}
 
-    Create between 5 and 10 slides with creative insights. Make them personal, fun, and informative.
-    Focus on patterns, habits, and actionable insights from the actual transaction data.
+    Create exactly {target_slides} slides with insights appropriate for {transaction_count} transactions.
+    Make them personal, fun, and informative based on the ACTUAL data provided.
     
     Remember:
     - Start with welcome slide
-    - End with wrap_up slide  
-    - Include the 3 required middle slides (top_category, biggest_transaction, savings_tips)
-    - Add 5 creative slides based on the data patterns
-    - Randomize the order of the middle 8 slides
+    - End with wrap_up slide
+    - Generate exactly {target_slides - 2} middle slides with insights
+    - Only mention patterns that actually exist in the data
     - Keep messages concise and engaging
     - Use appropriate emojis
+    - DO NOT create more slides than specified
     
     Return only the JSON object as specified in the system instruction.
     """
@@ -143,13 +164,61 @@ def _generate_fallback_slides(
     )
 
     biggest_transaction = max(transactions, key=lambda x: x["amount"])
-
-    return {
-        "slides": [
+    
+    # Generate slides proportional to transaction count
+    slides = [
+        {
+            "title": "welcome",
+            "message": f"Hey {user_name}! Ready to see your spending story? 🎁",
+        }
+    ]
+    
+    # Add middle slides based on transaction count
+    if transaction_count <= 3:
+        slides.append({
+            "title": "total_spending",
+            "message": f"Total spent: GHS {total_amount:.0f} across {transaction_count} transactions! 💳",
+        })
+    elif transaction_count <= 5:
+        slides.extend([
             {
-                "title": "welcome",
-                "message": f"Hey {user_name}! Ready to see your spending story? 🎁",
+                "title": "top_category",
+                "message": f"{top_category[0]} took the crown — GHS {top_category[1]:.0f} spent! 👑",
             },
+            {
+                "title": "biggest_transaction",
+                "message": f"Your biggest splurge: GHS {biggest_transaction['amount']:.0f} on {biggest_transaction['category']} 💸",
+            },
+            {
+                "title": "total_spending",
+                "message": f"Total spent: GHS {total_amount:.0f}. Every cedi tells a story! 📊",
+            },
+        ])
+    elif transaction_count <= 10:
+        slides.extend([
+            {
+                "title": "top_category",
+                "message": f"{top_category[0]} took the crown — GHS {top_category[1]:.0f} spent! 👑",
+            },
+            {
+                "title": "biggest_transaction",
+                "message": f"Your biggest splurge: GHS {biggest_transaction['amount']:.0f} on {biggest_transaction['category']} 💸",
+            },
+            {
+                "title": "total_spending",
+                "message": f"Total spent: GHS {total_amount:.0f}. Every cedi tells a story! 📊",
+            },
+            {
+                "title": "category_variety",
+                "message": f"You shopped across {len(category_totals)} categories. Diverse taste! 🌈",
+            },
+            {
+                "title": "average_transaction",
+                "message": f"Average transaction: GHS {total_amount / transaction_count:.0f}. Steady spender! ⚖️",
+            },
+        ])
+    else:
+        slides.extend([
             {
                 "title": "top_category",
                 "message": f"{top_category[0]} took the crown — GHS {top_category[1]:.0f} spent! 👑",
@@ -182,9 +251,12 @@ def _generate_fallback_slides(
                 "title": "savings_tips",
                 "message": "Try the 50/30/20 rule: 50% needs, 30% wants, 20% savings! 💡",
             },
-            {
-                "title": "wrap_up",
-                "message": f"{transaction_count} transactions done. Ready for smarter spending ahead? 🚀",
-            },
-        ]
-    }
+        ])
+    
+    # Always end with wrap_up
+    slides.append({
+        "title": "wrap_up",
+        "message": f"{transaction_count} transactions done. Ready for smarter spending ahead? 🚀",
+    })
+
+    return {"slides": slides}
