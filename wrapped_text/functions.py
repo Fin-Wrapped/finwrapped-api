@@ -1,20 +1,54 @@
+import json
 import os
+from typing import Any, Dict, List
 
+from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from dotenv import load_dotenv
-   
+
+from .serializers import TransactionValidator
+
 load_dotenv()  # Load environment variables from .env file
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 
-system_instruction = """
+def generate_wrapped_slides(
+    transactions: List[Dict[str, Any]], user_name: str = "User"
+) -> Dict[str, Any]:
+    """
+    Generate all wrapped slides from raw transaction data
+
+    Args:
+        transactions: List of transaction dictionaries
+        user_name: Name of the user (optional)
+
+    Returns:
+        Dictionary containing all slide data with titles and messages
+    """
+
+    validated_transactions = TransactionValidator.validate_transactions(transactions)
+
+    # Convert transactions to JSON string for the AI prompt
+    transactions_json = json.dumps(validated_transactions, indent=2)
+    
+    # Calculate appropriate number of slides based on transaction count
+    transaction_count = len(validated_transactions)
+    if transaction_count <= 3:
+        target_slides = 3  # welcome, one insight, wrap_up
+    elif transaction_count <= 5:
+        target_slides = 5  # welcome, 3 insights, wrap_up
+    elif transaction_count <= 10:
+        target_slides = 7  # welcome, 5 insights, wrap_up
+    else:
+        target_slides = 10  # welcome, 8 insights, wrap_up
+
+    system_instruction = f"""
     You are an AI financial assistant specialized in creating personalized, engaging financial insights similar to Spotify Wrapped. 
     Your task is to analyze transaction data and create fun, informative messages that help users understand their spending habits.
     
     Follow these guidelines:
     1. Be conversational, friendly, and slightly humorous
-    2. Keep messages concise (under 100 characters when possible)
+    2. Keep messages concise (under 150 characters when possible)
     3. Include relevant emojis to make the content engaging
     4. Personalize the message based on the data provided
     5. Use positive framing even when discussing overspending
@@ -23,219 +57,206 @@ system_instruction = """
     8. Avoid technical financial jargon
     9. Use culturally relevant references when appropriate
     10. Always protect user privacy and security
+    11. IMPORTANT: Generate exactly {target_slides} slides - no more, no less
+
+    You must return ONLY a valid JSON object with exactly {target_slides} slides. Each slide should have a "title" and "message" field.
+
+    Slide generation rules based on transaction count:
+    - For 1-3 transactions: Generate 3 slides (welcome, one key insight, wrap_up)
+    - For 4-5 transactions: Generate 5 slides (welcome, 3 insights, wrap_up)
+    - For 6-10 transactions: Generate 7 slides (welcome, 5 insights, wrap_up)
+    - For 11+ transactions: Generate 10 slides (welcome, 8 insights, wrap_up)
     
-    Format your response as a single, concise message appropriate for the specific slide type requested.
+    Always include:
+    1. "welcome" - Always first slide
+    2. "wrap_up" - Always last slide
     
+    For the middle slides, prioritize based on available data:
+    - With few transactions: Focus on total spending, biggest transaction, or simple category breakdown
+    - With more transactions: Include top_category, biggest_transaction, savings_tips, and creative insights
+    
+    For creative middle slides (when you have enough transactions), choose from:
+    - Spending streaks
+    - Merchant loyalty
+    - Time-based patterns (weekend vs weekday spending)
+    - Category comparisons
+    - Seasonal trends
+    - Payment frequency patterns
+    - Any other interesting insights
+    
+    Order: welcome first, wrap_up last, arrange middle slides logically.
+    
+    Return format:
+    {{
+        "slides": [
+            {{"title": "welcome", "message": "Hey [name]! Ready to unwrap your spending story? 🎁"}},
+            {{"title": "insight_1", "message": "..."}},
+            ... (exactly {target_slides - 2} middle slides)
+            {{"title": "wrap_up", "message": "Summary message 🚀"}}
+        ]
+    }}
     """
 
-
-def get_welcome_slide(user_name):
     prompt = f"""
-    Create a warm, fun intro message for a financial wrapped summary.
-    
+    Analyze these transactions and create exactly {target_slides} engaging financial wrapped slides:
+
     User name: {user_name}
+    Transaction count: {transaction_count}
+    Target slides: {target_slides}
+    Transaction data:
+    {transactions_json}
+
+    Create exactly {target_slides} slides with insights appropriate for {transaction_count} transactions.
+    Make them personal, fun, and informative based on the ACTUAL data provided.
     
-    The message should:
-    - Be a short, friendly greeting
-    - Include a playful emoji
-    - Invite them to explore their spending summary
-    - Be under 100 characters if possible
+    Remember:
+    - Start with welcome slide
+    - End with wrap_up slide
+    - Generate exactly {target_slides - 2} middle slides with insights
+    - Only mention patterns that actually exist in the data
+    - Keep messages concise and engaging
+    - Use appropriate emojis
+    - DO NOT create more slides than specified
     
-    Example: "Hey Bright, your spending journey is here. Let's wrap it up 👀"
+    Return only the JSON object as specified in the system instruction.
     """
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction= system_instruction
-        ),
-        contents=prompt,
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                response_mime_type="application/json",
+            ),
+            contents=prompt,
+        )
+
+        if response and hasattr(response, "text") and response.text:
+            slides_data = json.loads(response.text.strip())
+            return slides_data
+        else:
+            # Fallback if AI fails
+            return _generate_fallback_slides(validated_transactions, user_name)
+
+    except Exception as e:
+        print(f"Error generating slides: {e}")
+        # Fallback if AI fails
+        return _generate_fallback_slides(validated_transactions, user_name)
+
+
+def _generate_fallback_slides(
+    transactions: List[Dict[str, Any]], user_name: str
+) -> Dict[str, Any]:
+    """Generate basic slides if AI fails"""
+
+    total_amount = sum(t["amount"] for t in transactions)
+    transaction_count = len(transactions)
+
+    category_totals = {}
+    for t in transactions:
+        category = t["category"]
+        category_totals[category] = category_totals.get(category, 0) + t["amount"]
+
+    top_category = (
+        max(category_totals.items(), key=lambda x: x[1])
+        if category_totals
+        else ("Unknown", 0)
     )
 
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Welcome message unavailable"}
-
-
-def get_top_category_message(
-    top_category, transaction_count, total_amount, currency="GHS"
-):
-    prompt = f"""
-    Create a witty message about the user's top spending category.
+    biggest_transaction = max(transactions, key=lambda x: x["amount"])
     
-    Category: {top_category}
-    Number of transactions: {transaction_count}
-    Total spent: {total_amount} {currency}
+    # Generate slides proportional to transaction count
+    slides = [
+        {
+            "title": "welcome",
+            "message": f"Hey {user_name}! Ready to see your spending story? 🎁",
+        }
+    ]
     
-    The message should:
-    - Highlight the category that had the highest spending
-    - Include the number of transactions and total amount
-    - Add a humorous comment related to the category
-    - Include an appropriate emoji
-    
-    Example: "Food took the crown this month — 12 orders, GHS 520. Jollof wins again 😅"
-    """
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction
-        ),
-        contents=prompt,
-    )
-
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Top category analysis unavailable"}
-
-
-def get_income_vs_spend_message(income, total_spent, currency="GHS"):
-    # Calculate percentage saved or overspent
-    difference = income - total_spent
-    if income > 0:
-        percentage = (difference / income) * 100
+    # Add middle slides based on transaction count
+    if transaction_count <= 3:
+        slides.append({
+            "title": "total_spending",
+            "message": f"Total spent: GHS {total_amount:.0f} across {transaction_count} transactions! 💳",
+        })
+    elif transaction_count <= 5:
+        slides.extend([
+            {
+                "title": "top_category",
+                "message": f"{top_category[0]} took the crown — GHS {top_category[1]:.0f} spent! 👑",
+            },
+            {
+                "title": "biggest_transaction",
+                "message": f"Your biggest splurge: GHS {biggest_transaction['amount']:.0f} on {biggest_transaction['category']} 💸",
+            },
+            {
+                "title": "total_spending",
+                "message": f"Total spent: GHS {total_amount:.0f}. Every cedi tells a story! 📊",
+            },
+        ])
+    elif transaction_count <= 10:
+        slides.extend([
+            {
+                "title": "top_category",
+                "message": f"{top_category[0]} took the crown — GHS {top_category[1]:.0f} spent! 👑",
+            },
+            {
+                "title": "biggest_transaction",
+                "message": f"Your biggest splurge: GHS {biggest_transaction['amount']:.0f} on {biggest_transaction['category']} 💸",
+            },
+            {
+                "title": "total_spending",
+                "message": f"Total spent: GHS {total_amount:.0f}. Every cedi tells a story! 📊",
+            },
+            {
+                "title": "category_variety",
+                "message": f"You shopped across {len(category_totals)} categories. Diverse taste! 🌈",
+            },
+            {
+                "title": "average_transaction",
+                "message": f"Average transaction: GHS {total_amount / transaction_count:.0f}. Steady spender! ⚖️",
+            },
+        ])
     else:
-        percentage = 0
-
-    status = "saved" if difference >= 0 else "overspent"
-
-    prompt = f"""
-    Create a message comparing the user's income and spending.
+        slides.extend([
+            {
+                "title": "top_category",
+                "message": f"{top_category[0]} took the crown — GHS {top_category[1]:.0f} spent! 👑",
+            },
+            {
+                "title": "transaction_count",
+                "message": f"You made {transaction_count} transactions this period. Busy wallet! 💳",
+            },
+            {
+                "title": "biggest_transaction",
+                "message": f"Your biggest splurge: GHS {biggest_transaction['amount']:.0f} on {biggest_transaction['category']} 💸",
+            },
+            {
+                "title": "total_spending",
+                "message": f"Total spent: GHS {total_amount:.0f}. Every cedi tells a story! 📊",
+            },
+            {
+                "title": "category_variety",
+                "message": f"You shopped across {len(category_totals)} categories. Diverse taste! 🌈",
+            },
+            {
+                "title": "average_transaction",
+                "message": f"Average transaction: GHS {total_amount / transaction_count:.0f}. Steady spender! ⚖️",
+            },
+            {
+                "title": "merchant_loyalty",
+                "message": f"You visited {biggest_transaction['name']} for your biggest purchase! 🏪",
+            },
+            {
+                "title": "savings_tips",
+                "message": "Try the 50/30/20 rule: 50% needs, 30% wants, 20% savings! 💡",
+            },
+        ])
     
-    Income: {income} {currency}
-    Total spent: {total_spent} {currency}
-    Percentage {status}: {abs(percentage):.1f}%
-    
-    The message should:
-    - Show both the income and spending amounts
-    - Indicate whether they saved money or overspent
-    - Include a relevant emoji (🟢 for savings, 🔴 for overspending)
-    - Be encouraging regardless of the outcome
-    
-    Example: "You earned GHS 1,200 and spent GHS 950. Saving mode: ON 🟢"
-    """
+    # Always end with wrap_up
+    slides.append({
+        "title": "wrap_up",
+        "message": f"{transaction_count} transactions done. Ready for smarter spending ahead? 🚀",
+    })
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction
-        ),
-        contents=prompt,
-    )
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Income vs Spend analysis unavailable"}
-
-
-def get_spending_breakdown_message(category_data):
-    # Format categories for the prompt
-    top_categories = []
-    for category, amount in category_data.items():
-        top_categories.append(f"{category}: {amount}")
-
-    categories_str = ", ".join(top_categories[:3])  # Limit to top 3
-
-    prompt = f"""
-    Create a quippy message about the user's spending breakdown by category.
-    
-    Top categories and amounts: {categories_str}
-    
-    The message should:
-    - List the top 2-3 spending categories
-    - Add a light-hearted comment about their spending priorities
-    - Include an appropriate emoji
-    - Be concise and engaging
-    
-    Example: "Food, transport, and airtime ruled your wallet. Priorities, right? 📊"
-    """
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction
-        ),
-        contents=prompt,
-    )
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Spending breakdown analysis unavailable"}
-
-
-def get_biggest_transaction_message(
-    largest_amount_category, largest_amount, currency="GHS"
-):
-    prompt = f"""
-    Create a fun line about the user's largest transaction of the period.
-    
-    Category: {largest_amount_category}
-    Amount: {largest_amount} {currency}
-    
-    The message should:
-    - Highlight the transaction amount and what it was for
-    - Add a playful or humorous comment
-    - Include an appropriate emoji
-    - Be concise and memorable
-    
-    Example: "That GHS 300 sneaker drop? Say less 🫣"
-    """
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction
-        ),
-        contents=prompt,
-    )
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Biggest transaction analysis unavailable"}
-
-
-def get_savings_tips(spending_data):
-    # Format spending data for the prompt
-    spending_str = ""
-    for category, amount in spending_data.items():
-        spending_str += f"{category}: {amount}, "
-
-    prompt = f"""
-    Create 2-3 personalized savings tips based on the user's financial data.
-    
-    Spending data: {spending_str}
-    
-    The tips should:
-    - Be specific and actionable based on their actual spending patterns
-    - Include potential savings amounts when possible
-    - Focus on highest spending categories
-    - Be encouraging and positive in tone
-    - Include an appropriate emoji
-    - Each tip should be concise
-    
-    Example: "Skip weekday takeout & save ~GHS 200 next month 🍽️"
-    """
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction
-        ),
-        contents=prompt,
-    )
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Savings tips unavailable"}
-
-
-def get_wrap_up_message(total_transaction_count, total_category_count):
-    prompt = f"""
-    Create an encouraging wrap-up message summarizing the user's financial activity.
-    
-    Number of transactions: {total_transaction_count}
-    Number of spending categories: {total_category_count}
-    Infer the current time period from the transaction count(week,month,year).
-    
-    The message should:
-    - Summarize their transaction activity
-    - Include an encouraging message for the current time period.
-    - Mention the upcoming time period
-    - Include a positive emoji
-    - Be motivational and forward-looking
-    
-    Example: "You made 29 transactions across 6 categories. That's growth. Let's go smarter in July 🚀"
-    """
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction
-        ),
-        contents=prompt,
-    )
-    return {"message": response.text.strip() if response and hasattr(response, 'text') and response.text is not None else "Wrap-up message unavailable"}
+    return {"slides": slides}
