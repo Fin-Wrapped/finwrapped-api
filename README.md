@@ -31,6 +31,27 @@ FinWrapped API is a backend service that generates personalized financial insigh
 | ------------------------ | ------ | ----------------------------------- | ------------------------------------- |
 | `/api/wrapped/generate/` | POST   | Generate complete financial wrapped | Transaction list + optional user name |
 
+### The Wallet's Voice
+
+`POST /api/wrapped/talk/` writes what someone's wallet says to them. The phone works out the facts and Gemini only finds the words, so no payment list or real names are needed.
+
+```json
+{
+  "period": "week",
+  "notes": [
+    { "id": "total", "fact": "Total spent this week: GH₵ 448 in 8 payments." },
+    { "id": "biggest", "fact": "Biggest payment: GH₵ 150 to {person1}, on Monday." }
+  ],
+  "said_before": ["My hinges hurt."],
+  "is_first": false,
+  "has_name": true
+}
+```
+
+It answers with `lines` (each with `text`, `about`, `mood`, `replies`, `if_silent`) and a `quote` for the share card. A talk with a number that is not in the notes is written again once. If there is still nothing usable it answers `502`, and the app uses its own words.
+
+It asks `gemini-3.5-flash-lite`, then `gemini-3.6-flash` if that stays busy or slow. Set `GEMINI_WALLET_MODELS` (separated by commas) to change them. The prompt is in `wrapped_text/wallet.py`.
+
 ### Request Format
 
 ```json
